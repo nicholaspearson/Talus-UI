@@ -13,3 +13,4 @@ build/darwin/icon.icns
 # local data
 data/
 *.log
+.cstemp

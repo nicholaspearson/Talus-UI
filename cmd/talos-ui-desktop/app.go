@@ -50,8 +50,12 @@ func newTray(app *application.App, win *application.WebviewWindow) {
 	tray.SetMenu(menu)
 }
 
-// checkForUpdatesInteractive runs a foreground update check and reports the
-// result in a dialog. Safe to call when updates are not configured.
+// checkForUpdatesInteractive runs a foreground update check via the framework's
+// built-in updater window. That window presents the available release, downloads
+// and verifies it, then exposes the Restart action that swaps the bundle in
+// place and relaunches — i.e. it drives the update through to completion. It is
+// the same path the periodic background check uses, so manual and automatic
+// updates behave identically. Safe to call when updates are not configured.
 func checkForUpdatesInteractive(app *application.App) {
 	if app.Updater == nil || app.Updater.State() == updater.StateUnconfigured {
 		app.Dialog.Info().
@@ -61,23 +65,15 @@ func checkForUpdatesInteractive(app *application.App) {
 		return
 	}
 
-	rel, err := app.Updater.Check(context.Background())
-	switch {
-	case err != nil:
+	// CheckAndInstall opens the updater window and runs check → download →
+	// verify → install, then (via the window's Restart button) performs the
+	// swap-and-relaunch. Restart calls app.Quit(), which goes through
+	// impl.destroy rather than the window-close path, so the hide-on-close hook
+	// in main.go does not block the relaunch.
+	if err := app.Updater.CheckAndInstall(context.Background()); err != nil {
 		app.Dialog.Error().
 			SetTitle("Update check failed").
 			SetMessage(err.Error()).
 			Show()
-	case rel == nil:
-		app.Dialog.Info().
-			SetTitle("You're up to date").
-			SetMessage("Talos UI " + appVersion + " is the latest version.").
-			Show()
-	default:
-		app.Dialog.Info().
-			SetTitle("Update available").
-			SetMessage("Talos UI " + rel.Version + " is available and will install in the background.").
-			Show()
-		go func() { _ = app.Updater.DownloadAndInstall(context.Background()) }()
 	}
 }
