@@ -102,9 +102,16 @@ func main() {
 		// string, so it MUST stay on one line — a raw newline makes the
 		// injected script a syntax error that silently no-ops.
 		CSS: `.sidebar{padding-top:40px}`,
+		// titleBarZoomJS double-clicks the title-bar strip to toggle the window
+		// size. AllowSimpleEventEmit lets that injected handler reach Go via the
+		// postMessage event bridge — safe here because the window only ever
+		// loads our own first-party SPA (CSP script-src 'self').
+		JS:                   titleBarZoomJS,
+		AllowSimpleEventEmit: true,
 	})
 
 	registerHideOnClose(win)
+	registerTitleBarZoom(app, win)
 	app.Menu.Set(buildAppMenu(app, win))
 	newTray(app, win)
 	setupUpdater(app, log)
@@ -122,6 +129,42 @@ func registerHideOnClose(win *application.WebviewWindow) {
 	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		e.Cancel()
 		win.Hide()
+	})
+}
+
+// titleBarZoomEvent is the custom event the injected title-bar handler emits.
+const titleBarZoomEvent = "talos:toggle-zoom"
+
+// titleBarZoomJS restores the standard macOS "double-click the title bar to
+// zoom" behaviour. With MacTitleBarHiddenInset the webview covers the title
+// bar, and Wails' native handler turns any click there into a window drag
+// without detecting a double-click. This listens for a double-click in the top
+// strip (matching InvisibleTitleBarHeight) over non-interactive content and
+// asks Go to toggle the window size via the simple event-emit bridge.
+//
+// Must stay valid as an injected script; the emit goes through
+// window._wails.invoke, the only runtime channel available alongside our custom
+// asset handler.
+const titleBarZoomJS = `
+(function () {
+  var TITLEBAR_H = 28;
+  document.addEventListener('dblclick', function (e) {
+    if (e.clientY > TITLEBAR_H) return;
+    // Ignore double-clicks on interactive elements that live in the strip.
+    if (e.target.closest('a,button,input,select,textarea,[role="button"]')) return;
+    if (window._wails && typeof window._wails.invoke === 'function') {
+      window._wails.invoke('wails:event:emit:` + titleBarZoomEvent + `');
+    }
+  });
+})();
+`
+
+// registerTitleBarZoom toggles the window between maximised and normal when the
+// injected title-bar handler fires titleBarZoomEvent. ToggleMaximise marshals
+// onto the main thread itself, so calling it from the event callback is safe.
+func registerTitleBarZoom(app *application.App, win *application.WebviewWindow) {
+	app.Event.On(titleBarZoomEvent, func(_ *application.CustomEvent) {
+		win.ToggleMaximise()
 	})
 }
 
