@@ -6,7 +6,7 @@ DESKTOP_TAGS := production
 
 # Release version (drives the updater's CurrentVersion and the GitHub tag).
 # Bump this before building a new release so installed apps detect the update.
-VERSION    := 0.1.0
+VERSION    := 0.1.1
 
 # Auto-update configuration baked into the desktop binary (Finder-launched apps
 # don't inherit shell env, so these must be compiled in via -ldflags -X).

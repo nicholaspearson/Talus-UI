@@ -7,6 +7,9 @@ web/node_modules/
 web/dist/*
 !web/dist/index.html
 
+# generated macOS icon (regenerated from build/darwin/icon.png by make-icns.sh)
+build/darwin/icon.icns
+
 # local data
 data/
 *.log
