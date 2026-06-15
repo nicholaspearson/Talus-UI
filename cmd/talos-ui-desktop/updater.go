@@ -19,7 +19,7 @@ import (
 var (
 	// updateRepo is the GitHub "owner/repo" that publishes release assets.
 	// Empty disables auto-updates entirely.
-	updateRepo = "nicholaspearson/Talus-UI"
+	updateRepo = "nicholaspearson/Talos-UI"
 
 	// updatePubKey is an optional base64-encoded ed25519 public key. When set,
 	// release signatures are verified against it. When empty, integrity rests

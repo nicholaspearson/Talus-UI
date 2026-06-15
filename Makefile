@@ -10,7 +10,7 @@ VERSION    := 0.1.1
 
 # Auto-update configuration baked into the desktop binary (Finder-launched apps
 # don't inherit shell env, so these must be compiled in via -ldflags -X).
-UPDATE_REPO   ?= nicholaspearson/Talus-UI
+UPDATE_REPO   ?= nicholaspearson/Talos-UI
 UPDATE_PUBKEY ?=
 
 # --- macOS Developer ID signing / notarization (provide via environment) ---
