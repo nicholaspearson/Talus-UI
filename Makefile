@@ -1,0 +1,116 @@
+BINARY     := bin/talos-ui
+GO         := go
+WEB_DIR    := web
+APP_BUNDLE := bin/Talos UI.app
+DESKTOP_TAGS := production
+
+# Release version (drives the updater's CurrentVersion and the GitHub tag).
+# Bump this before building a new release so installed apps detect the update.
+VERSION    := 0.1.0
+
+# Auto-update configuration baked into the desktop binary (Finder-launched apps
+# don't inherit shell env, so these must be compiled in via -ldflags -X).
+UPDATE_REPO   ?= nicholaspearson/Talus-UI
+UPDATE_PUBKEY ?=
+
+# --- macOS Developer ID signing / notarization (provide via environment) ---
+#   CODESIGN_IDENTITY  "Developer ID Application: Your Name (TEAMID)"
+#   NOTARY_PROFILE     notarytool keychain profile name, created once with:
+#                        xcrun notarytool store-credentials "<profile>" \
+#                          --apple-id you@example.com --team-id TEAMID
+CODESIGN_IDENTITY ?=
+NOTARY_PROFILE    ?=
+ENTITLEMENTS      := build/darwin/entitlements.plist
+DIST_ZIP          := bin/Talos-UI-darwin-arm64.zip
+CHECKSUMS         := bin/checksums.txt
+
+DESKTOP_LDFLAGS := -s -w -X main.appVersion=$(VERSION) -X main.updateRepo=$(UPDATE_REPO) -X main.updatePubKey=$(UPDATE_PUBKEY)
+
+.PHONY: all dev build web test lint clean docker run-mock desktop desktop-run desktop-sign desktop-notarize desktop-dist desktop-checksums desktop-release
+
+all: build
+
+## build: build the web UI then the single self-contained binary
+build: web
+	$(GO) build -trimpath -ldflags="-s -w" -o $(BINARY) ./cmd/talos-ui
+
+## web: install deps (if needed) and build the frontend into web/dist
+web:
+	cd $(WEB_DIR) && npm install --no-fund --no-audit && npm run build
+
+## dev: run backend (mock mode) and vite dev server with API proxy
+dev:
+	@trap 'kill 0' EXIT; \
+	MOCK_MODE=true TALOS_UI_LISTEN=:8080 $(GO) run ./cmd/talos-ui & \
+	cd $(WEB_DIR) && npm run dev
+
+## run-mock: run the built binary against fixture data
+run-mock: build
+	MOCK_MODE=true ./$(BINARY)
+
+## desktop: build the native macOS .app bundle (single-user, embeds the UI)
+desktop: web
+	CGO_ENABLED=1 $(GO) build -tags "$(DESKTOP_TAGS)" -trimpath -ldflags="$(DESKTOP_LDFLAGS)" \
+		-o "$(APP_BUNDLE)/Contents/MacOS/talos-ui-desktop" ./cmd/talos-ui-desktop
+	mkdir -p "$(APP_BUNDLE)/Contents/Resources"
+	cp build/darwin/Info.plist "$(APP_BUNDLE)/Contents/Info.plist"
+	@echo "built $(APP_BUNDLE) (v$(VERSION), updates: $(UPDATE_REPO))"
+
+## desktop-run: build the frontend and run the desktop app from source (dev)
+desktop-run: web
+	CGO_ENABLED=1 $(GO) run ./cmd/talos-ui-desktop
+
+## desktop-sign: codesign the .app with Developer ID + hardened runtime
+desktop-sign:
+	@test -n "$(CODESIGN_IDENTITY)" || { echo "error: CODESIGN_IDENTITY is not set (Developer ID Application identity)"; exit 1; }
+	codesign --force --options runtime --timestamp \
+		--entitlements "$(ENTITLEMENTS)" \
+		--sign "$(CODESIGN_IDENTITY)" "$(APP_BUNDLE)"
+	codesign --verify --deep --strict --verbose=2 "$(APP_BUNDLE)"
+
+## desktop-notarize: zip, submit to Apple notary service, then staple the ticket
+desktop-notarize:
+	@test -n "$(NOTARY_PROFILE)" || { echo "error: NOTARY_PROFILE is not set (notarytool keychain profile)"; exit 1; }
+	/usr/bin/ditto -c -k --keepParent "$(APP_BUNDLE)" "$(DIST_ZIP)"
+	xcrun notarytool submit "$(DIST_ZIP)" --keychain-profile "$(NOTARY_PROFILE)" --wait
+	xcrun stapler staple "$(APP_BUNDLE)"
+	@# Re-zip so the distributable archive contains the stapled bundle.
+	/usr/bin/ditto -c -k --keepParent "$(APP_BUNDLE)" "$(DIST_ZIP)"
+	@echo "notarized + stapled → $(DIST_ZIP)"
+
+## desktop-dist: full pipeline — build, sign, notarize, staple, and zip for release
+desktop-dist: desktop desktop-sign desktop-notarize
+
+## desktop-checksums: write a SHA-256 sidecar the updater verifies downloads against
+desktop-checksums:
+	cd bin && shasum -a 256 "$(notdir $(DIST_ZIP))" > "$(notdir $(CHECKSUMS))"
+	@echo "wrote $(CHECKSUMS)"
+
+## desktop-release: produce signed+notarized artifacts ready to upload to a GitHub release
+desktop-release: desktop-dist desktop-checksums
+	@echo ""
+	@echo "Release v$(VERSION) artifacts ready:"
+	@echo "  $(DIST_ZIP)"
+	@echo "  $(CHECKSUMS)"
+	@echo ""
+	@echo "Next: create a GitHub release on $(UPDATE_REPO) tagged 'v$(VERSION)'"
+	@echo "and upload BOTH files as assets. Installed apps (version < $(VERSION))"
+	@echo "will then auto-update."
+
+## test: run Go tests (race) and the frontend type-check
+test:
+	$(GO) test -race ./...
+	cd $(WEB_DIR) && npx tsc -b --noEmit
+
+## lint: go vet + tsc
+lint:
+	$(GO) vet ./...
+	cd $(WEB_DIR) && npx tsc -b --noEmit
+
+## docker: build the container image
+docker:
+	docker build -f deploy/Dockerfile -t talos-ui:latest .
+
+clean:
+	rm -rf bin $(WEB_DIR)/dist $(WEB_DIR)/node_modules
+	git checkout -- $(WEB_DIR)/dist 2>/dev/null || true

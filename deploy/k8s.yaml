@@ -1,0 +1,78 @@
+# Deploys talos-ui inside the cluster it manages.
+#
+# Prereqs:
+#   kubectl create namespace talos-ui
+#   kubectl -n talos-ui create secret generic talosconfig --from-file=talosconfig=$TALOSCONFIG
+#   kubectl -n talos-ui create secret generic talos-ui-auth \
+#     --from-literal=password='change-me' \
+#     --from-literal=encryption-key="$(openssl rand -hex 32)"
+#
+# The mounted talosconfig should use a role-limited cert (os:reader for
+# read-only, os:operator/os:admin for full control):
+#   talosctl config new reader-config --roles os:reader
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: talos-ui
+  namespace: talos-ui
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: talos-ui }
+  template:
+    metadata:
+      labels: { app: talos-ui }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+      containers:
+        - name: talos-ui
+          image: talos-ui:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: TALOSCONFIG
+              value: /etc/talos/talosconfig
+            - name: TALOS_UI_DATA_DIR
+              value: /data
+            - name: TALOS_UI_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: talos-ui-auth, key: password }
+            - name: TALOS_UI_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef: { name: talos-ui-auth, key: encryption-key }
+          volumeMounts:
+            - name: talosconfig
+              mountPath: /etc/talos
+              readOnly: true
+            - name: data
+              mountPath: /data
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+      volumes:
+        - name: talosconfig
+          secret: { secretName: talosconfig }
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: talos-ui
+  namespace: talos-ui
+spec:
+  selector: { app: talos-ui }
+  ports:
+    - port: 80
+      targetPort: 8080

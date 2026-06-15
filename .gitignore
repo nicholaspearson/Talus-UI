@@ -1,0 +1,12 @@
+bin/
+*.test
+.DS_Store
+
+# frontend
+web/node_modules/
+web/dist/*
+!web/dist/index.html
+
+# local data
+data/
+*.log

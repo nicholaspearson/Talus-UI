@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	  Hardened-runtime entitlements for notarization.
+
+	  The app is NOT sandboxed, so it has normal network access for the
+	  loopback BFF server and the outbound Talos gRPC connections — no
+	  network entitlement is required.
+
+	  allow-jit is granted because the bundled WKWebView's JavaScript engine
+	  uses JIT. The web content itself runs in Apple's separate, Apple-signed
+	  WebContent process, but granting JIT on the host keeps the hardened
+	  runtime from interfering with the embedded webview.
+	-->
+	<key>com.apple.security.cs.allow-jit</key>
+	<true/>
+</dict>
+</plist>
