@@ -26,7 +26,7 @@ CHECKSUMS         := bin/checksums.txt
 
 DESKTOP_LDFLAGS := -s -w -X main.appVersion=$(VERSION) -X main.updateRepo=$(UPDATE_REPO) -X main.updatePubKey=$(UPDATE_PUBKEY)
 
-.PHONY: all dev build web test lint clean docker run-mock desktop desktop-run desktop-sign desktop-notarize desktop-dist desktop-checksums desktop-release
+.PHONY: all dev build web test lint clean docker run-mock desktop desktop-run desktop-sign desktop-notarize desktop-dist desktop-checksums desktop-release desktop-publish icon
 
 all: build
 
@@ -48,12 +48,19 @@ dev:
 run-mock: build
 	MOCK_MODE=true ./$(BINARY)
 
+## icon: (re)generate build/darwin/icon.icns from the icon source (icon.png or icon.svg)
+icon: build/darwin/icon.icns
+
+build/darwin/icon.icns: build/darwin/icon.png build/darwin/icon.svg build/darwin/make-icns.sh
+	bash build/darwin/make-icns.sh
+
 ## desktop: build the native macOS .app bundle (single-user, embeds the UI)
-desktop: web
+desktop: web build/darwin/icon.icns
 	CGO_ENABLED=1 $(GO) build -tags "$(DESKTOP_TAGS)" -trimpath -ldflags="$(DESKTOP_LDFLAGS)" \
 		-o "$(APP_BUNDLE)/Contents/MacOS/talos-ui-desktop" ./cmd/talos-ui-desktop
 	mkdir -p "$(APP_BUNDLE)/Contents/Resources"
 	cp build/darwin/Info.plist "$(APP_BUNDLE)/Contents/Info.plist"
+	cp build/darwin/icon.icns "$(APP_BUNDLE)/Contents/Resources/icon.icns"
 	@echo "built $(APP_BUNDLE) (v$(VERSION), updates: $(UPDATE_REPO))"
 
 ## desktop-run: build the frontend and run the desktop app from source (dev)
@@ -92,10 +99,24 @@ desktop-release: desktop-dist desktop-checksums
 	@echo "Release v$(VERSION) artifacts ready:"
 	@echo "  $(DIST_ZIP)"
 	@echo "  $(CHECKSUMS)"
+
+## desktop-publish: full automated release — build, sign, notarize, tag, and
+## publish a GitHub release with the artifacts attached. Requires the GitHub CLI
+## (`gh`) authenticated (`gh auth login`) plus CODESIGN_IDENTITY + NOTARY_PROFILE.
+desktop-publish: desktop-release
+	@command -v gh >/dev/null || { echo "error: gh (GitHub CLI) not installed — run: brew install gh"; exit 1; }
+	@gh auth status >/dev/null 2>&1 || { echo "error: gh not authenticated — run: gh auth login"; exit 1; }
+	@echo "==> tagging v$(VERSION)"
+	@git rev-parse "v$(VERSION)" >/dev/null 2>&1 || git tag -a "v$(VERSION)" -m "Talos UI v$(VERSION)"
+	git push origin "v$(VERSION)"
+	@echo "==> creating GitHub release v$(VERSION) on $(UPDATE_REPO)"
+	gh release create "v$(VERSION)" "$(DIST_ZIP)" "$(CHECKSUMS)" \
+		--repo "$(UPDATE_REPO)" \
+		--title "Talos UI v$(VERSION)" \
+		--generate-notes
 	@echo ""
-	@echo "Next: create a GitHub release on $(UPDATE_REPO) tagged 'v$(VERSION)'"
-	@echo "and upload BOTH files as assets. Installed apps (version < $(VERSION))"
-	@echo "will then auto-update."
+	@echo "published v$(VERSION) → https://github.com/$(UPDATE_REPO)/releases/tag/v$(VERSION)"
+	@echo "Installed apps with version < $(VERSION) will now auto-update."
 
 ## test: run Go tests (race) and the frontend type-check
 test:
