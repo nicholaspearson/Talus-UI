@@ -6,7 +6,7 @@ DESKTOP_TAGS := production
 
 # Release version (drives the updater's CurrentVersion and the GitHub tag).
 # Bump this before building a new release so installed apps detect the update.
-VERSION    := 0.1.3
+VERSION    := 0.1.4
 
 # Auto-update configuration baked into the desktop binary (Finder-launched apps
 # don't inherit shell env, so these must be compiled in via -ldflags -X).
@@ -23,6 +23,16 @@ NOTARY_PROFILE    ?=
 ENTITLEMENTS      := build/darwin/entitlements.plist
 DIST_ZIP          := bin/Talos-UI-darwin-arm64.zip
 CHECKSUMS         := bin/checksums.txt
+
+# Zip command for the distributable bundle. --norsrc --noextattr suppress the
+# AppleDouble "._*" entries ditto otherwise embeds for extended attributes.
+# Those entries are invisible to Apple's `ditto -x` (manual download) but the
+# in-app updater extracts with Go's archive/zip, which materialises them as
+# stray files inside the bundle, breaking the code-signature seal → the updated
+# app fails Gatekeeper with "is damaged and can't be opened". Stripping them is
+# safe: the only xattr present is the incidental com.apple.provenance, and the
+# notarization staple lives in the signature, not in xattrs.
+DITTO_ZIP         := /usr/bin/ditto --norsrc --noextattr -c -k --keepParent
 
 DESKTOP_LDFLAGS := -s -w -X main.appVersion=$(VERSION) -X main.updateRepo=$(UPDATE_REPO) -X main.updatePubKey=$(UPDATE_PUBKEY)
 
@@ -78,11 +88,11 @@ desktop-sign:
 ## desktop-notarize: zip, submit to Apple notary service, then staple the ticket
 desktop-notarize:
 	@test -n "$(NOTARY_PROFILE)" || { echo "error: NOTARY_PROFILE is not set (notarytool keychain profile)"; exit 1; }
-	/usr/bin/ditto -c -k --keepParent "$(APP_BUNDLE)" "$(DIST_ZIP)"
+	$(DITTO_ZIP) "$(APP_BUNDLE)" "$(DIST_ZIP)"
 	xcrun notarytool submit "$(DIST_ZIP)" --keychain-profile "$(NOTARY_PROFILE)" --wait
 	xcrun stapler staple "$(APP_BUNDLE)"
 	@# Re-zip so the distributable archive contains the stapled bundle.
-	/usr/bin/ditto -c -k --keepParent "$(APP_BUNDLE)" "$(DIST_ZIP)"
+	$(DITTO_ZIP) "$(APP_BUNDLE)" "$(DIST_ZIP)"
 	@echo "notarized + stapled → $(DIST_ZIP)"
 
 ## desktop-dist: full pipeline — build, sign, notarize, staple, and zip for release
