@@ -36,7 +36,17 @@ DITTO_ZIP         := /usr/bin/ditto --norsrc --noextattr -c -k --keepParent
 
 DESKTOP_LDFLAGS := -s -w -X main.appVersion=$(VERSION) -X main.updateRepo=$(UPDATE_REPO) -X main.updatePubKey=$(UPDATE_PUBKEY)
 
-.PHONY: all dev build web test lint clean docker run-mock desktop desktop-run desktop-sign desktop-notarize desktop-dist desktop-checksums desktop-release desktop-publish icon
+# --- Linux desktop build (GTK3 + WebKit2GTK 4.1, native amd64) ---
+# Requires: build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+# The "gtk3" tag selects Wails' gtk+-3.0/webkit2gtk-4.1 cgo path; without it the
+# default path wants gtk4/webkitgtk-6.0. Auto-update is intentionally not wired
+# on Linux, so no -X main.updateRepo/updatePubKey ldflags (those vars are
+# darwin-only).
+DESKTOP_TAGS_LINUX    := production gtk3
+DESKTOP_LDFLAGS_LINUX := -s -w -X main.appVersion=$(VERSION)
+LINUX_BIN             := bin/talos-ui-desktop-linux-amd64
+
+.PHONY: all dev build web test lint clean docker run-mock desktop desktop-run desktop-run-linux desktop-linux desktop-check-linux desktop-sign desktop-notarize desktop-dist desktop-checksums desktop-release desktop-publish icon
 
 all: build
 
@@ -73,9 +83,27 @@ desktop: web build/darwin/icon.icns
 	cp build/darwin/icon.icns "$(APP_BUNDLE)/Contents/Resources/icon.icns"
 	@echo "built $(APP_BUNDLE) (v$(VERSION), updates: $(UPDATE_REPO))"
 
-## desktop-run: build the frontend and run the desktop app from source (dev)
+## desktop-run: build the frontend and run the desktop app from source (dev, macOS)
 desktop-run: web
 	CGO_ENABLED=1 $(GO) run ./cmd/talos-ui-desktop
+
+## desktop-linux: build the native Linux desktop binary (GTK3 + WebKit2GTK 4.1)
+desktop-linux: web
+	CGO_ENABLED=1 GOOS=linux GOARCH=amd64 $(GO) build -tags "$(DESKTOP_TAGS_LINUX)" \
+		-trimpath -ldflags="$(DESKTOP_LDFLAGS_LINUX)" \
+		-o $(LINUX_BIN) ./cmd/talos-ui-desktop
+	@echo "built $(LINUX_BIN) (v$(VERSION))"
+
+## desktop-run-linux: build the frontend and run the desktop app from source (dev, Linux)
+desktop-run-linux: web
+	CGO_ENABLED=1 $(GO) run -tags "gtk3" ./cmd/talos-ui-desktop
+
+## desktop-check-linux: preflight GTK/WebKit deps, then vet the Linux desktop build
+desktop-check-linux:
+	@pkg-config --exists gtk+-3.0 webkit2gtk-4.1 gdk-3.0 || { \
+		echo "error: missing GTK3/WebKit2GTK dev packages — install: build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev"; \
+		exit 1; }
+	CGO_ENABLED=1 $(GO) vet -tags "$(DESKTOP_TAGS_LINUX)" ./cmd/talos-ui-desktop
 
 ## desktop-sign: codesign the .app with Developer ID + hardened runtime
 desktop-sign:
