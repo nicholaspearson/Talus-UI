@@ -31,6 +31,43 @@ Development (Go API on :8080 + Vite dev server with proxy on :5173):
 make dev
 ```
 
+## Desktop app
+
+A native desktop build (Wails v3) wraps the same UI and backend in a single
+window. It requires CGO and the platform's system webview.
+
+### Linux
+
+Build prerequisites (Debian/Ubuntu):
+
+```sh
+sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+```
+
+```sh
+make desktop-run-linux   # build the frontend and run from source
+make desktop-linux       # build bin/talos-ui-desktop-linux-amd64
+make desktop-check-linux # preflight the deps and vet the desktop build
+```
+
+The binary is dynamically linked and **not self-contained** (there is no
+packaging yet): to run it elsewhere the machine needs the GTK3 + WebKitGTK
+runtime libraries installed — `libgtk-3-0` and `libwebkit2gtk-4.1-0` on Debian.
+The build targets amd64, and auto-updates are not wired on Linux (rebuild or
+re-download to upgrade). Running the app needs an active X11/Wayland session; the
+build itself can run headless.
+
+### macOS
+
+```sh
+make desktop-run   # build the frontend and run from source
+make desktop       # build the "Talos UI.app" bundle
+```
+
+Signed releases are produced by the `desktop-sign` / `desktop-notarize` /
+`desktop-publish` targets — see the Makefile header for the required
+`CODESIGN_IDENTITY` / `NOTARY_PROFILE` environment variables.
+
 ## Configuration
 
 | Env var | Default | Description |
@@ -69,13 +106,14 @@ The backend exposes a JSON REST API under `/api/v1` (status, nodes, services, et
 ## Repo layout
 
 ```
-cmd/talos-ui/      entrypoint
-internal/talos/    Client interface + machinery-backed real client + mock
-internal/api/      REST handlers, SSE streams, error mapping
-internal/auth/     sessions, bcrypt, CSRF, login rate limiting
-internal/store/    encrypted talosconfig, context state, audit log
-web/               React + TypeScript + Vite frontend (embedded at build)
-deploy/            Dockerfile, Kubernetes manifest
+cmd/talos-ui/          entrypoint (server)
+cmd/talos-ui-desktop/  native desktop app (Wails v3): macOS + Linux
+internal/talos/        Client interface + machinery-backed real client + mock
+internal/api/          REST handlers, SSE streams, error mapping
+internal/auth/         sessions, bcrypt, CSRF, login rate limiting
+internal/store/        encrypted talosconfig, context state, audit log
+web/                   React + TypeScript + Vite frontend (embedded at build)
+deploy/                Dockerfile, Kubernetes manifest
 ```
 
 ## Testing
